@@ -11,7 +11,7 @@
     input, button { padding: 8px 12px; border-radius: 8px; border: 1px solid #333945; background: #222630; color: #fff; font-size: 14px; }
     button { background: #3b82f6; border: none; font-weight: 600; cursor: pointer; }
     button:disabled { background: #333945; color: #888; }
-    #status { font-size: 12px; color: #9ca3af; width: 100%; }
+    #status { font-size: 12px; color: #60a5fa; width: 100%; font-weight: 500; }
     #chat { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
     .msg { max-width: 80%; padding: 10px 14px; border-radius: 14px; line-height: 1.4; font-size: 15px; }
     .user { align-self: flex-end; background: #3b82f6; }
@@ -24,121 +24,116 @@
 <body>
   <header>
     <div class="controls">
-      <button id="loadBtn">1. Boot Local AI</button>
+      <button id="loadBtn" onclick="bootAI()">1. Boot Local AI</button>
       <input id="watchIp" placeholder="Watch IP (e.g. 192.168.1.45)" style="width: 175px;" />
-      <button id="connectBtn">2. Link Watch</button>
-      <button id="memBtn" style="background:#374151;">Memory</button>
+      <button id="connectBtn" onclick="linkWatch()">2. Link Watch</button>
+      <button id="memBtn" onclick="editMem()" style="background:#374151;">Memory</button>
     </div>
-    <div id="status">Status: Loading WebLLM engine...</div>
+    <div id="status">Status: Initializing script...</div>
   </header>
 
   <div id="chat"></div>
 
   <footer>
     <input id="promptInput" placeholder="Message your AI companion..." disabled />
-    <button id="sendBtn" disabled>Send</button>
+    <button id="sendBtn" onclick="sendMsg()" disabled>Send</button>
   </footer>
 
-  <script type="module">
+  <script>
     const statusEl = document.getElementById("status");
     const chatEl = document.getElementById("chat");
     const promptInput = document.getElementById("promptInput");
     const sendBtn = document.getElementById("sendBtn");
     const loadBtn = document.getElementById("loadBtn");
 
-    let webllm = null;
     let engine = null;
     let watchSocket = null;
     let memory = localStorage.getItem("ai_memory") || "User prefers friendly, concise replies.";
 
-    // Dynamically import WebLLM with visible status feedback
-    try {
-      webllm = await import("https://esm.run");
-      statusEl.textContent = "Status: Engine ready. Tap '1. Boot Local AI' to load model.";
-    } catch (e) {
-      statusEl.textContent = "Import Error: " + e.message;
-    }
+    statusEl.textContent = "Status: Script active! Tap '1. Boot Local AI' to start.";
 
     function addBubble(text, sender, meta = "") {
       const div = document.createElement("div");
-      div.className = `msg ${sender}`;
-      div.innerHTML = text + (meta ? `<br><span class="badge">${meta}</span>` : "");
+      div.className = "msg " + sender;
+      div.innerHTML = text + (meta ? '<br><span class="badge">' + meta + '</span>' : "");
       chatEl.appendChild(div);
       chatEl.scrollTop = chatEl.scrollHeight;
     }
 
-    // 1. Load WebLLM onto M1 GPU
-    loadBtn.onclick = async () => {
-      if (!webllm) {
-        statusEl.textContent = "Error: WebLLM library failed to load. Check internet connection.";
-        return;
-      }
+    async function bootAI() {
+      loadBtn.disabled = true;
+      statusEl.textContent = "Step 1: Checking WebGPU...";
+      
       if (!navigator.gpu) {
-        statusEl.textContent = "Error: WebGPU is disabled in iPad Settings -> Safari -> Advanced -> Feature Flags.";
+        statusEl.textContent = "ERROR: WebGPU is OFF. Turn it on in iPad Settings > Safari > Advanced > Feature Flags.";
+        loadBtn.disabled = false;
         return;
       }
 
-      loadBtn.disabled = true;
-      statusEl.textContent = "Downloading/loading Qwen 2.5 3B into M1 GPU cache...";
       try {
+        statusEl.textContent = "Step 2: Downloading WebLLM engine from CDN...";
+        const pkg = "@mlc-ai/web-llm";
+        const webllm = await import("https://esm.run" + pkg);
+        
+        statusEl.textContent = "Step 3: Downloading Qwen 2.5 3B into M1 GPU (takes ~1-2 mins)...";
         engine = await webllm.CreateMLCEngine("Qwen2.5-3B-Instruct-q4f16_1-MLC", {
-          initProgressCallback: (report) => {
+          initProgressCallback: function(report) {
             statusEl.textContent = report.text;
           }
         });
+
         statusEl.textContent = "Local AI Brain Online (100% Offline Ready)";
         promptInput.disabled = false;
         sendBtn.disabled = false;
       } catch (err) {
-        statusEl.textContent = "Load Error: " + err.message;
+        statusEl.textContent = "ERROR: " + err.message;
         loadBtn.disabled = false;
       }
-    };
+    }
 
-    // 2. Connect WebSocket to Samsung Galaxy Watch Ultra 2
-    document.getElementById("connectBtn").onclick = () => {
+    function linkWatch() {
       const ip = document.getElementById("watchIp").value.trim();
       if (!ip) return alert("Enter your Galaxy Watch's Wi-Fi IP address first.");
-      watchSocket = new WebSocket(`ws://${ip}:8765`);
+      watchSocket = new WebSocket("ws://" + ip + ":8765");
 
-      watchSocket.onopen = () => {
-        statusEl.textContent = `Connected to Galaxy Watch (${ip})`;
+      watchSocket.onopen = function() {
+        statusEl.textContent = "Connected to Galaxy Watch (" + ip + ")";
         addBubble("Connected to Watch Ultra 2!", "ai", "WS_LINKED");
       };
 
-      watchSocket.onmessage = async (event) => {
+      watchSocket.onmessage = async function(event) {
         const data = JSON.parse(event.data);
         if (data.type === "vitals" || data.type === "notification") {
-          const eventPrompt = `[WATCH SENSOR EVENT]: ${JSON.stringify(data)}. React briefly if notable.`;
+          const eventPrompt = "[WATCH SENSOR EVENT]: " + JSON.stringify(data) + ". React briefly if notable.";
           await runAgent(eventPrompt, true);
         }
       };
 
-      watchSocket.onerror = () => statusEl.textContent = "Watch WebSocket error. Check IP/Wi-Fi.";
-    };
+      watchSocket.onerror = function() {
+        statusEl.textContent = "Watch WebSocket error. Check IP/Wi-Fi.";
+      };
+    }
 
-    // 3. Edit Persistent Memory
-    document.getElementById("memBtn").onclick = () => {
+    function editMem() {
       const updated = prompt("Edit persistent memory facts:", memory);
       if (updated !== null) {
         memory = updated;
         localStorage.setItem("ai_memory", memory);
       }
-    };
+    }
 
-    // 4. Generate Structured JSON Reply + Watch Reaction
     async function runAgent(userText, isWatchEvent = false) {
       if (!engine) return;
       if (!isWatchEvent) addBubble(userText, "user");
 
-      const systemPrompt = `You are a reactive personal AI companion synced to the user's smartwatch.
-Persistent Memory: ${memory}
-You MUST respond ONLY with a valid JSON object using this exact schema:
-{"reply": "short conversational message", "reaction": "IDLE|THUMBS_UP|LAUGHING|CONCERNED|EXCITED|ALERT", "haptic": "NONE|SINGLE_TAP|DOUBLE_TAP|HEARTBEAT"}
-Examples:
-- User says "Have a good day today" -> {"reply": "You too! Go crush it today.", "reaction": "THUMBS_UP", "haptic": "DOUBLE_TAP"}
-- User tells a joke -> {"reply": "Haha, that actually got me!", "reaction": "LAUGHING", "haptic": "DOUBLE_TAP"}
-- High heart rate alert -> {"reply": "Heart rate spiked—take a slow breath, everything okay?", "reaction": "CONCERNED", "haptic": "HEARTBEAT"}`;
+      const systemPrompt = "You are a reactive personal AI companion synced to the user's smartwatch.\n" +
+        "Persistent Memory: " + memory + "\n" +
+        "You MUST respond ONLY with a valid JSON object using this exact schema:\n" +
+        '{"reply": "short conversational message", "reaction": "IDLE|THUMBS_UP|LAUGHING|CONCERNED|EXCITED|ALERT", "haptic": "NONE|SINGLE_TAP|DOUBLE_TAP|HEARTBEAT"}\n' +
+        "Examples:\n" +
+        '- User says "Have a good day today" -> {"reply": "You too! Go crush it today.", "reaction": "THUMBS_UP", "haptic": "DOUBLE_TAP"}\n' +
+        '- User tells a joke -> {"reply": "Haha, that actually got me!", "reaction": "LAUGHING", "haptic": "DOUBLE_TAP"}\n' +
+        '- High heart rate alert -> {"reply": "Heart rate spiked—take a slow breath, everything okay?", "reaction": "CONCERNED", "haptic": "HEARTBEAT"}';
 
       const completion = await engine.chat.completions.create({
         messages: [
@@ -152,7 +147,7 @@ Examples:
       const raw = completion.choices[0].message.content;
       try {
         const parsed = JSON.parse(raw);
-        addBubble(parsed.reply, "ai", `Face: ${parsed.reaction} | Haptic: ${parsed.haptic}`);
+        addBubble(parsed.reply, "ai", "Face: " + parsed.reaction + " | Haptic: " + parsed.haptic);
 
         if (watchSocket && watchSocket.readyState === WebSocket.OPEN) {
           watchSocket.send(JSON.stringify({
@@ -162,20 +157,20 @@ Examples:
             text: parsed.reply
           }));
         }
-      } catch {
+      } catch (e) {
         addBubble(raw, "ai", "RAW_TEXT");
       }
     }
 
-    sendBtn.onclick = () => {
+    function sendMsg() {
       const text = promptInput.value.trim();
       if (!text) return;
       promptInput.value = "";
       runAgent(text);
-    };
+    }
 
-    promptInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") sendBtn.click();
+    promptInput.addEventListener("keydown", function(e) {
+      if (e.key === "Enter") sendMsg();
     });
   </script>
 </body>
