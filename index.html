@@ -97,7 +97,9 @@ async function bootAI() {
       try { statusEl.textContent = "Loading engine from " + new URL(url).hostname + "..."; mod = await import(url); if (mod?.CreateMLCEngine) break; } catch {}
     }
     if (!mod) throw new Error("CDN blocked. Disable content blockers for github.io / esm.sh.");
-    engine = await mod.CreateMLCEngine("Qwen2.5-3B-Instruct-q4f16_1-MLC", {
+       engine = await mod.CreateMLCEngine("Qwen2.5-1.5B-Instruct-q4f16_1-MLC", {
+      initProgressCallback: r => { statusEl.textContent = r.text; }
+    });
       initProgressCallback: r => { statusEl.textContent = r.text; }
     });
     if ("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(() => {});
