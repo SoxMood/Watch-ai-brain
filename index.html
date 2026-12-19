@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>Watch AI Brain v2</title>
+<title>Watch AI Brain v3</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: -apple-system, sans-serif; background: #0b0e14; color: #f1f5f9; margin: 0; display: flex; flex-direction: column; height: 100vh; }
@@ -63,6 +63,7 @@ const PERSONAS = {
 };
 
 let activeChar = localStorage.getItem("ai_char") || "ruler";
+document.getElementById("charSelect").value = activeChar;
 let memories = JSON.parse(localStorage.getItem("ai_memories_v2") || "[]");
 memCountEl.textContent = memories.length;
 
@@ -92,35 +93,47 @@ async function bootAI() {
   if (!navigator.gpu) { statusEl.textContent = "ERROR: Enable WebGPU in Safari Feature Flags."; loadBtn.disabled = false; return; }
   try {
     let mod = null;
-        const pkg = "/@mlc-ai/web-llm@0.2.79";
+    const pkg = "/@mlc-ai/web-llm@0.2.79";
     for (const url of ["https://esm.sh" + pkg, "https://jsdelivr.net" + pkg + "/+esm"]) {
-      try { statusEl.textContent = "Loading engine from " + new URL(url).hostname + "..."; mod = await import(url); if (mod?.CreateMLCEngine) break; } catch {}
+      try {
+        statusEl.textContent = "Loading engine from " + new URL(url).hostname + "...";
+        mod = await import(url);
+        if (mod && mod.CreateMLCEngine) break;
+      } catch (err) {}
     }
-    if (!mod) throw new Error("CDN blocked. Disable content blockers for github.io / esm.sh.");
-       engine = await mod.CreateMLCEngine("Qwen2.5-1.5B-Instruct-q4f16_1-MLC", {
-      initProgressCallback: r => { statusEl.textContent = r.text; }
-    });
+    if (!mod) throw new Error("CDN blocked. Disable content blockers for github.io and esm.sh.");
+    engine = await mod.CreateMLCEngine("Qwen2.5-1.5B-Instruct-q4f16_1-MLC", {
       initProgressCallback: r => { statusEl.textContent = r.text; }
     });
     if ("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(() => {});
     statusEl.textContent = "Online (100% Offline Cached)";
     promptInput.disabled = sendBtn.disabled = false;
     addBubble("Brain online! Say 'Have a good day today' or tell me a fact to remember.", "sys");
-  } catch (e) { statusEl.textContent = "ERROR: " + e.message; loadBtn.disabled = false; }
+  } catch (e) {
+    statusEl.textContent = "ERROR: " + e.message;
+    loadBtn.disabled = false;
+  }
 }
 
 function switchChar() {
   activeChar = document.getElementById("charSelect").value;
   localStorage.setItem("ai_char", activeChar);
   addBubble("Switched to " + activeChar.toUpperCase(), "sys");
-  if (watchSocket?.readyState === 1) watchSocket.send(JSON.stringify({ type: "switch_character", character_id: activeChar }));
+  if (watchSocket && watchSocket.readyState === 1) {
+    watchSocket.send(JSON.stringify({ type: "switch_character", character_id: activeChar }));
+  }
 }
 
 function viewMem() {
   const list = memories.length ? memories.map((m, i) => `${i + 1}. ${m}`).join("\n") : "(Empty)";
   const res = prompt("Saved Memories (Type new fact or CLEAR to wipe):\n\n" + list, "");
-  if (res === "CLEAR") { memories = []; localStorage.setItem("ai_memories_v2", "[]"); memCountEl.textContent = 0; }
-  else if (res?.trim()) saveFact(res);
+  if (res === "CLEAR") {
+    memories = [];
+    localStorage.setItem("ai_memories_v2", "[]");
+    memCountEl.textContent = 0;
+  } else if (res && res.trim()) {
+    saveFact(res);
+  }
 }
 
 function exportMem() {
@@ -134,12 +147,17 @@ function linkWatch() {
   const ip = document.getElementById("watchIp").value.trim();
   if (!ip) return alert("Enter Watch IP first.");
   watchSocket = new WebSocket("ws://" + ip + ":8765");
-  watchSocket.onopen = () => { statusEl.textContent = "Linked to Watch (" + ip + ")"; addBubble("Watch Ultra 2 connected!", "sys"); };
+  watchSocket.onopen = () => {
+    statusEl.textContent = "Linked to Watch (" + ip + ")";
+    addBubble("Watch Ultra 2 connected!", "sys");
+  };
   watchSocket.onmessage = async e => {
     const d = JSON.parse(e.data);
     if (d.type === "switch_character" && PERSONAS[d.character_id]) {
-      activeChar = d.character_id; document.getElementById("charSelect").value = activeChar;
-      localStorage.setItem("ai_char", activeChar); addBubble("Watch switched to " + activeChar.toUpperCase(), "sys");
+      activeChar = d.character_id;
+      document.getElementById("charSelect").value = activeChar;
+      localStorage.setItem("ai_char", activeChar);
+      addBubble("Watch switched to " + activeChar.toUpperCase(), "sys");
     } else if (["vitals", "notification", "ambient_sound"].includes(d.type)) {
       await runAgent("<untrusted_watch_event>" + JSON.stringify(d) + "</untrusted_watch_event>\nReact briefly.", true);
     }
@@ -165,14 +183,28 @@ async function runAgent(userText, isWatch = false) {
     });
     const raw = res.choices[0].message.content;
     const match = raw.match(/\{[\s\S]*\}/);
-    const p = JSON.parse(match ? match[0] : raw);
+    let p = { reply: raw, reaction: "IDLE", haptic: "SINGLE_TAP", new_memory: "" };
+    if (match) {
+      try { p = JSON.parse(match[0]); } catch (err) {}
+    }
+    const badges = [`<span class="badge">Face: ${p.reaction || "IDLE"} | ${p.haptic || "NONE"}</span>`];
     if (saveFact(p.new_memory)) badges.push(`<span class="mem">+ Saved: ${p.new_memory}</span>`);
-    addBubble(p.reply, "ai", badges);
-    if (watchSocket?.readyState === 1) watchSocket.send(JSON.stringify({ type: "reaction", character: activeChar, reaction: p.reaction, haptic: p.haptic, text: p.reply }));
-  } catch (e) { addBubble("Error: " + e.message, "sys"); }
+    addBubble(p.reply || raw, "ai", badges);
+    if (watchSocket && watchSocket.readyState === 1) {
+      watchSocket.send(JSON.stringify({ type: "reaction", character: activeChar, reaction: p.reaction, haptic: p.haptic, text: p.reply }));
+    }
+  } catch (e) {
+    addBubble("Error: " + e.message, "sys");
+  }
 }
 
-function sendMsg() { const t = promptInput.value.trim(); if (t) { promptInput.value = ""; runAgent(t); } }
+function sendMsg() {
+  const t = promptInput.value.trim();
+  if (t) {
+    promptInput.value = "";
+    runAgent(t);
+  }
+}
 promptInput.addEventListener("keydown", e => { if (e.key === "Enter") sendMsg(); });
 </script>
 </body>
