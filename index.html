@@ -159,10 +159,11 @@ async function runAgent(userText, isWatch = false) {
   try {
     const res = await engine.chat.completions.create({
       messages: [{ role: "system", content: sys }, { role: "user", content: userText }],
-      response_format: { type: "json_object" }, temperature: 0.7
+      temperature: 0.7
     });
-    const p = JSON.parse(res.choices[0].message.content);
-    const badges = [`<span class="badge">Face: ${p.reaction} | ${p.haptic}</span>`];
+    const raw = res.choices[0].message.content;
+    const match = raw.match(/\{[\s\S]*\}/);
+    const p = JSON.parse(match ? match[0] : raw);
     if (saveFact(p.new_memory)) badges.push(`<span class="mem">+ Saved: ${p.new_memory}</span>`);
     addBubble(p.reply, "ai", badges);
     if (watchSocket?.readyState === 1) watchSocket.send(JSON.stringify({ type: "reaction", character: activeChar, reaction: p.reaction, haptic: p.haptic, text: p.reply }));
