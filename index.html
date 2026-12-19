@@ -63,7 +63,6 @@ const PERSONAS = {
 };
 
 let activeChar = localStorage.getItem("ai_char") || "ruler";
-for (const url of ["https://esm.sh", "https://jsdelivr.net"]) {
 let memories = JSON.parse(localStorage.getItem("ai_memories_v2") || "[]");
 memCountEl.textContent = memories.length;
 
@@ -93,7 +92,8 @@ async function bootAI() {
   if (!navigator.gpu) { statusEl.textContent = "ERROR: Enable WebGPU in Safari Feature Flags."; loadBtn.disabled = false; return; }
   try {
     let mod = null;
-    for (const url of ["https://esm.sh", "https://jsdelivr.net"]) {
+        const pkg = "/@mlc-ai/web-llm@0.2.79";
+    for (const url of ["https://esm.sh" + pkg, "https://jsdelivr.net" + pkg + "/+esm"]) {
       try { statusEl.textContent = "Loading engine from " + new URL(url).hostname + "..."; mod = await import(url); if (mod?.CreateMLCEngine) break; } catch {}
     }
     if (!mod) throw new Error("CDN blocked. Disable content blockers for github.io / esm.sh.");
