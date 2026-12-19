@@ -63,7 +63,7 @@ const PERSONAS = {
 };
 
 let activeChar = localStorage.getItem("ai_char") || "ruler";
-document.getElementById("charSelect").value = activeChar;
+for (const url of ["https://esm.sh", "https://jsdelivr.net"]) {
 let memories = JSON.parse(localStorage.getItem("ai_memories_v2") || "[]");
 memCountEl.textContent = memories.length;
 
